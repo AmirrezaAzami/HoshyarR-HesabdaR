@@ -1,4 +1,4 @@
-// باز و بسته کردن منوی تنظیمات
+// ۱. مدیریت بخش تنظیمات (ذخیره کلید در مرورگر کاربر)
 function toggleSettings() {
     const modal = document.getElementById('settingsModal');
     modal.classList.toggle('hidden');
@@ -6,35 +6,41 @@ function toggleSettings() {
     if (savedKey) document.getElementById('apiKeyInput').value = savedKey;
 }
 
-// ذخیره کلید در حافظه مرورگر
 function saveSettings() {
-    const key = document.getElementById('apiKeyInput').value;
+    const key = document.getElementById('apiKeyInput').value.trim();
     if (key.startsWith('sk-')) {
         localStorage.setItem('openai_key', key);
-        alert('تنظیمات با موفقیت ذخیره شد.');
+        alert('✅ تنظیمات با موفقیت ذخیره شد.');
         toggleSettings();
     } else {
-        alert('لطفاً یک API Key معتبر وارد کنید.');
+        alert('❌ لطفاً یک API Key معتبر که با sk- شروع می‌شود وارد کنید.');
     }
 }
 
+// ۲. تابع اصلی تحلیل رویداد مالی
 async function analyzeEvent() {
     const API_KEY = localStorage.getItem('openai_key');
+    
+    // بررسی وجود کلید
     if (!API_KEY) {
-        alert('ابتدا از طریق آیکون چرخ‌دنده، API Key خود را تنظیم کنید.');
+        alert('⚠️ ابتدا از طریق آیکون چرخ‌دنده، API Key خود را وارد و ذخیره کنید.');
         toggleSettings();
         return;
     }
 
-    const text = document.getElementById('eventInput').value;
+    const text = document.getElementById('eventInput').value.trim();
     const btn = document.getElementById('btnSubmit');
     const resultSection = document.getElementById('resultSection');
     const tableBody = document.getElementById('accountingTableBody');
 
-    if (!text) return alert("متن رویداد را وارد کنید.");
+    if (!text) {
+        alert("لطفاً شرح رویداد مالی را وارد کنید.");
+        return;
+    }
 
+    // حالت انتظار
     btn.disabled = true;
-    btn.innerText = "در حال پردازش...";
+    btn.innerHTML = "در حال تحلیل توسط هوش مصنوعی...";
 
     try {
         const response = await fetch('https://api.openai.com/v1/chat/completions', {
@@ -46,30 +52,61 @@ async function analyzeEvent() {
             body: JSON.stringify({
                 model: "gpt-3.5-turbo",
                 messages: [
-                    { role: "system", content: "You are a professional accountant. Return ONLY a JSON array of objects with fields: account, debit, credit." },
-                    { role: "user", content: `تحلیل حسابداری کن: ${text}` }
+                    { 
+                        role: "system", 
+                        content: "You are a professional accountant. Return ONLY a valid JSON array of objects with fields: account, debit, credit. Use Persian for account names." 
+                    },
+                    { 
+                        role: "user", 
+                        content: `تحلیل حسابداری رویداد مقابل و صدور سند: ${text}` 
+                    }
                 ],
                 temperature: 0.1
             })
         });
 
-        const data = await response.json();
-        const entries = JSON.parse(data.choices[0].message.content);
+        // بررسی پاسخ سرور
+        if (!response.ok) {
+            const errorData = await response.json();
+            console.error("OpenAI Error:", errorData);
+            
+            // نمایش پیام خطای دقیق به کاربر
+            if (errorData.error.code === "insufficient_quota") {
+                alert("❌ خطا: اعتبار (شارژ) اکانت شما تمام شده است.");
+            } else if (errorData.error.code === "invalid_api_key") {
+                alert("❌ خطا: کلید API وارد شده اشتباه است.");
+            } else {
+                alert(`خطای سیستم: ${errorData.error.message}`);
+            }
+            return;
+        }
 
+        const data = await response.json();
+        const content = data.choices[0].message.content.trim();
+        
+        // تبدیل متن به JSON
+        const journalEntries = JSON.parse(content);
+
+        // نمایش در جدول
         tableBody.innerHTML = "";
-        entries.forEach(e => {
+        journalEntries.forEach(entry => {
             tableBody.innerHTML += `
-                <tr class="border-b">
-                    <td class="p-4">${e.account}</td>
-                    <td class="p-4 text-center text-emerald-600">${Number(e.debit).toLocaleString()}</td>
-                    <td class="p-4 text-center text-rose-600">${Number(e.credit).toLocaleString()}</td>
-                </tr>`;
+                <tr class="border-b border-slate-100 hover:bg-slate-50 transition-colors">
+                    <td class="p-4 font-medium text-slate-700">${entry.account}</td>
+                    <td class="p-4 text-center text-emerald-600 font-bold">${Number(entry.debit).toLocaleString()}</td>
+                    <td class="p-4 text-center text-rose-600 font-bold">${Number(entry.credit).toLocaleString()}</td>
+                </tr>
+            `;
         });
+
         resultSection.classList.remove('hidden');
+        resultSection.scrollIntoView({ behavior: 'smooth' });
+
     } catch (error) {
-        alert("خطا در تحلیل. احتمالاً کلید اشتباه است یا فیلترشکن خاموش است.");
+        console.error("Network Error:", error);
+        alert("❌ خطا در برقراری ارتباط. مطمئن شوید فیلترشکن شما روشن است.");
     } finally {
         btn.disabled = false;
-        btn.innerText = "تحلیل و صدور سند";
+        btn.innerHTML = "تحلیل و صدور سند";
     }
 }
